@@ -316,6 +316,11 @@ bool PlayerRespawn(bp_player* _player) {
 	return true;
 }
 
+bool PlayerIsSleeping(bp_player* _player) {
+	auto session = reinterpret_cast<PlayerSession*>(_player);
+	return session->entity && session->entity->isSleeping;
+}
+
 bool PlayerLeaveBed(bp_player* _player) {
 	auto session = AddedPlayer(_player);
 	if (!session)
@@ -600,7 +605,7 @@ bp_api MakeAddonAPI(Addon* _addon) {
 		.player = { .sendMessage = PlayerSendMessage, .kick = PlayerKick, .getUsername = PlayerGetUsername, .getEntity = PlayerGetEntity,
 			.getSlot = PlayerGetSlot, .setSlot = PlayerSetSlot, .getHeldSlot = PlayerGetHeldSlot, .dropItem = PlayerDropItem,
 			.move = PlayerMove, .dig = PlayerDig, .use = PlayerUse, .attack = PlayerAttack, .swing = PlayerSwing,
-			.setHeldSlot = PlayerSetHeldSlot, .respawn = PlayerRespawn, .leaveBed = PlayerLeaveBed },
+			.setHeldSlot = PlayerSetHeldSlot, .respawn = PlayerRespawn, .leaveBed = PlayerLeaveBed, .isSleeping = PlayerIsSleeping },
 		.entity = { .getPosition = EntityGetPosition, .setPosition = EntitySetPosition, .getWorld = EntityGetWorld, .toPlayer = EntityToPlayer,
 			.getId = EntityGetId, .getType = EntityGetType, .getVelocity = EntityGetVelocity, .getHealth = EntityGetHealth, .setHealth = EntitySetHealth,
 			.damage = EntityDamage, .getTarget = EntityGetTarget, .getItem = EntityGetItem },

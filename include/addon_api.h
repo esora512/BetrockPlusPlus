@@ -175,6 +175,7 @@ struct bp_api {
 		bool (*setHeldSlot)(bp_player* player, int slot); // 0-8
 		bool (*respawn)(bp_player* player);
 		bool (*leaveBed)(bp_player* player);
+		bool (*isSleeping)(bp_player* player);
 	} player;
 
 	struct {
