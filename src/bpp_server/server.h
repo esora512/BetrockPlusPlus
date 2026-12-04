@@ -122,6 +122,9 @@ public:
 	void DisconnectPlayer(const std::string& _reason, PlayerSessionMP& _session) {
 		this->connStateManager.DisconnectPlayer(_session, _reason, *this);
 	}
+	// The session joins next tick, the socket is the client's connection
+	PlayerSessionMP* AddLocalPlayer(int _socket);
+	void ProcessLocalInput(PlayerSessionMP& _session);
 
 	std::shared_ptr<PlayerSessionMP> GetSessionById(EntityId _entityId) {
 		for (const auto& player : players) {
@@ -293,6 +296,7 @@ private:
 
 	// Global players and dimensional players
 	std::vector<std::shared_ptr<PlayerSessionMP>> players;
+	std::vector<std::shared_ptr<PlayerSessionMP>> pendingLocalPlayers;
 
 	// Block change tracking
 	std::unordered_map<Dimension, std::unordered_map<Int32_2, std::vector<PendingBlock>>> blockChangeMap;

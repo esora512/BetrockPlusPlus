@@ -58,6 +58,7 @@ struct PlayerSessionMP : PlayerSession {
 	std::unordered_map<Int32_2, std::vector<PendingBlock>> pendingBlockChanges;
 
 	std::string ipAddress;
+	bool isLocal = false; // Added by an addon with connectLocal
 	std::chrono::steady_clock::time_point lastPacketTime = std::chrono::steady_clock::now();
 	static constexpr size_t CHAT_MESSAGE_LIMIT = 3;
 	std::array<std::chrono::steady_clock::time_point, CHAT_MESSAGE_LIMIT> recentChatMessageTimes{};

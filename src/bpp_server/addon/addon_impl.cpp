@@ -15,6 +15,8 @@
 #include "commands/command.h"
 #include "commands/command_manager.h"
 #include "entities/entity.h"
+#include "entities/entity_hostile.h"
+#include "entities/entity_item.h"
 #include "entities/entity_mp_player.h"
 #include "logger.h"
 #include "logstream.h"
@@ -23,6 +25,9 @@
 #include "player/player_session.h"
 #include "player_conn/player_session_mp.h"
 #include "server.h"
+#include "tile_entities/tile_entity_chest.h"
+#include "tile_entities/tile_entity_dispenser.h"
+#include "tile_entities/tile_entity_furnace.h"
 #include "version.h"
 #include "world.h"
 #include <atomic>
@@ -178,6 +183,152 @@ void SendBlockUpdate(bp_world* _world, bp_block_pos _pos, bp_block _block) {
 	                                   .blockPos{ _pos.x, _pos.y, _pos.z },
 	                                   .light{ chunk->GetBlockLight(local), chunk->GetSkyLight(local) } },
 	                     chunk->cpos);
+}
+
+bp_world* ServerGetWorld(const bp_api* _api, int _dimension) {
+	Addon* addon = InternalGetAddon(_api);
+	return reinterpret_cast<bp_world*>(addon->server->GetWorldForDimension(Dimension(_dimension)));
+}
+
+bp_player* ServerConnectLocal(const bp_api* _api, int _socket) {
+	Addon* addon = InternalGetAddon(_api);
+	return reinterpret_cast<bp_player*>(addon->server->AddLocalPlayer(_socket));
+}
+
+void ServerProcessLocalInput(const bp_api* _api, bp_player* _player) {
+	Addon* addon = InternalGetAddon(_api);
+	addon->server->ProcessLocalInput(*reinterpret_cast<PlayerSessionMP*>(_player));
+}
+
+bool PlayerGetSlot(bp_player* _player, int _slot, bp_item_stack* _out) {
+	auto player = reinterpret_cast<PlayerSession*>(_player);
+	if (_slot < 0 || _slot >= player->inventory.GetSizeInventory())
+		return false;
+	*_out = AddonHelper::ToBpStack(player->inventory.GetStackInSlot(_slot));
+	return true;
+}
+
+void PlayerSetSlot(bp_player* _player, int _slot, bp_item_stack _item) {
+	auto player = reinterpret_cast<PlayerSession*>(_player);
+	if (_slot < 0 || _slot >= player->inventory.GetSizeInventory())
+		return;
+	ItemStack stack{ _item.id, _item.count, _item.data };
+	player->inventory.SetInventorySlotContents(_slot, _item.id > 0 && _item.count > 0 ? &stack : nullptr);
+}
+
+int PlayerGetHeldSlot(bp_player* _player) {
+	return reinterpret_cast<PlayerSession*>(_player)->inventory.activeHotbarSlot;
+}
+
+bool PlayerDropItem(bp_player* _player, bp_item_stack _item) {
+	auto player = reinterpret_cast<PlayerSession*>(_player);
+	if (!player->entity)
+		return false;
+	return player->entity->DropItem(ItemStack{ _item.id, _item.count, _item.data });
+}
+
+int32_t EntityGetId(bp_entity* _entity) {
+	return reinterpret_cast<Entity*>(_entity)->id;
+}
+
+static_assert(BP_ENTITY_LIGHTNING_BOLT == int(EntityType::LIGHTNING_BOLT));
+
+bp_entity_type EntityGetType(bp_entity* _entity) {
+	return bp_entity_type(reinterpret_cast<Entity*>(_entity)->type);
+}
+
+bp_vec3 EntityGetVelocity(bp_entity* _entity) {
+	auto entity = reinterpret_cast<Entity*>(_entity);
+	return { entity->velocity.x, entity->velocity.y, entity->velocity.z };
+}
+
+int EntityGetHealth(bp_entity* _entity) {
+	auto mobile = dynamic_cast<MobileEntity*>(reinterpret_cast<Entity*>(_entity));
+	return mobile ? mobile->health : -1;
+}
+
+void EntitySetHealth(bp_entity* _entity, int _health) {
+	if (auto mobile = dynamic_cast<MobileEntity*>(reinterpret_cast<Entity*>(_entity)))
+		mobile->health = std::min(_health, mobile->maxHealth);
+}
+
+bool EntityDamage(bp_entity* _entity, bp_entity* _attacker, int _amount, bp_damage_type _type) {
+	return reinterpret_cast<Entity*>(_entity)->AttackEntityFrom(reinterpret_cast<Entity*>(_attacker), _amount,
+	                                                            DamageType(_type));
+}
+
+bp_entity* EntityGetTarget(bp_entity* _entity) {
+	if (auto hostile = dynamic_cast<HostileEntity*>(reinterpret_cast<Entity*>(_entity)))
+		return reinterpret_cast<bp_entity*>(hostile->attackTarget.lock().get());
+	return nullptr;
+}
+
+bool EntityGetItem(bp_entity* _entity, bp_item_stack* _out) {
+	auto item = dynamic_cast<ItemEntity*>(reinterpret_cast<Entity*>(_entity));
+	if (!item)
+		return false;
+	*_out = AddonHelper::ToBpStack(&item->itemStack);
+	return true;
+}
+
+int WorldGetDimension(bp_world* _world) {
+	return int(reinterpret_cast<WorldManager*>(_world)->dimension->id);
+}
+
+int64_t WorldGetTime(bp_world* _world) {
+	return int64_t(reinterpret_cast<WorldManager*>(_world)->elapsedTicks);
+}
+
+bool WorldIsChunkLoaded(bp_world* _world, int32_t _chunkX, int32_t _chunkZ) {
+	return reinterpret_cast<WorldManager*>(_world)->GetChunkRaw({ _chunkX, _chunkZ }) != nullptr;
+}
+
+uint8_t WorldGetLight(bp_world* _world, bp_block_pos _pos) {
+	auto* chunk = reinterpret_cast<WorldManager*>(_world)->GetChunkRaw({ _pos.x >> 4, _pos.z >> 4 });
+	if (!chunk || _pos.y < 0 || _pos.y >= CHUNK_HEIGHT)
+		return 0;
+	Int3 local{ _pos.x & 15, _pos.y, _pos.z & 15 };
+	return uint8_t(chunk->GetSkyLight(local) << 4 | chunk->GetBlockLight(local));
+}
+
+int WorldGetEntities(bp_world* _world, bp_entity** _out, int _max) {
+	const auto& entities = reinterpret_cast<WorldManager*>(_world)->entityManager.entities;
+	for (int i = 0; i < _max && size_t(i) < entities.size(); i++)
+		_out[i] = reinterpret_cast<bp_entity*>(entities[size_t(i)].get());
+	return int(entities.size());
+}
+
+bp_entity* WorldGetEntityById(bp_world* _world, int32_t _id) {
+	auto entity = reinterpret_cast<WorldManager*>(_world)->entityManager.GetEntityByIdShared(_id);
+	return reinterpret_cast<bp_entity*>(entity.get());
+}
+
+static Inventory* GetContainer(bp_world* _world, bp_block_pos _pos) {
+	auto tileEntity = reinterpret_cast<WorldManager*>(_world)->GetTileEntity({ _pos.x, _pos.y, _pos.z });
+	if (auto chest = dynamic_cast<TileEntityChest*>(tileEntity))
+		return &chest->inventory;
+	if (auto furnace = dynamic_cast<TileEntityFurnace*>(tileEntity))
+		return &furnace->inventory;
+	if (auto dispenser = dynamic_cast<TileEntityDispenser*>(tileEntity))
+		return &dispenser->inventory;
+	return nullptr;
+}
+
+bool WorldGetContainerSlot(bp_world* _world, bp_block_pos _pos, int _slot, bp_item_stack* _out) {
+	auto inventory = GetContainer(_world, _pos);
+	if (!inventory || _slot < 0 || _slot >= inventory->GetSizeInventory())
+		return false;
+	*_out = AddonHelper::ToBpStack(inventory->GetStackInSlot(_slot));
+	return true;
+}
+
+bool WorldSetContainerSlot(bp_world* _world, bp_block_pos _pos, int _slot, bp_item_stack _item) {
+	auto inventory = GetContainer(_world, _pos);
+	if (!inventory || _slot < 0 || _slot >= inventory->GetSizeInventory())
+		return false;
+	ItemStack stack{ _item.id, _item.count, _item.data };
+	inventory->SetInventorySlotContents(_slot, _item.id > 0 && _item.count > 0 ? &stack : nullptr);
+	return true;
 }
 
 bool ExecuteCommand(const bp_api* _api, bp_player* _sender, const char* _command) noexcept {
@@ -344,10 +495,16 @@ bp_api MakeAddonAPI(Addon* _addon) {
 		.version = ADDON_API_VERSION,
 		.internal = _addon,
 		.log = { .info = LogInfo, .warning = LogWarning, .error = LogError },
-		.server = { .getPlayerCount = GetPlayerCount, .getPlayerAt = GetPlayerAt, .stop = ServerStop, .getMsptAverage = ServerGetMsptAverage, .getTpsAverage = ServerGetTpsAverage, .getVersion = ServerGetVersion },
-		.player = { .sendMessage = PlayerSendMessage, .kick = PlayerKick, .getUsername = PlayerGetUsername, .getEntity = PlayerGetEntity, },
-		.entity = { .getPosition = EntityGetPosition, .setPosition = EntitySetPosition, .getWorld = EntityGetWorld, .toPlayer = EntityToPlayer },
-		.world = { .setBlock = SetBlock, .getBlock = GetBlock, .sendBlockUpdate = SendBlockUpdate },
+		.server = { .getPlayerCount = GetPlayerCount, .getPlayerAt = GetPlayerAt, .stop = ServerStop, .getMsptAverage = ServerGetMsptAverage, .getTpsAverage = ServerGetTpsAverage, .getVersion = ServerGetVersion,
+			.getWorld = ServerGetWorld, .connectLocal = ServerConnectLocal, .processLocalInput = ServerProcessLocalInput },
+		.player = { .sendMessage = PlayerSendMessage, .kick = PlayerKick, .getUsername = PlayerGetUsername, .getEntity = PlayerGetEntity,
+			.getSlot = PlayerGetSlot, .setSlot = PlayerSetSlot, .getHeldSlot = PlayerGetHeldSlot, .dropItem = PlayerDropItem },
+		.entity = { .getPosition = EntityGetPosition, .setPosition = EntitySetPosition, .getWorld = EntityGetWorld, .toPlayer = EntityToPlayer,
+			.getId = EntityGetId, .getType = EntityGetType, .getVelocity = EntityGetVelocity, .getHealth = EntityGetHealth, .setHealth = EntitySetHealth,
+			.damage = EntityDamage, .getTarget = EntityGetTarget, .getItem = EntityGetItem },
+		.world = { .setBlock = SetBlock, .getBlock = GetBlock, .sendBlockUpdate = SendBlockUpdate,
+			.getDimension = WorldGetDimension, .getTime = WorldGetTime, .isChunkLoaded = WorldIsChunkLoaded, .getLight = WorldGetLight,
+			.getEntities = WorldGetEntities, .getEntityById = WorldGetEntityById, .getContainerSlot = WorldGetContainerSlot, .setContainerSlot = WorldSetContainerSlot },
 		.cmd = { .makeNode = MakeCommandNode,
 			.makeIntegerEx = MakeIntegerCmdNode,
 			.makeFloatEx = MakeFloatCmdNode,

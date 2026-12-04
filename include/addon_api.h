@@ -16,7 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ADDON_API_VERSION 6
+#define ADDON_API_VERSION 7
 
 typedef struct bp_api bp_api;
 typedef struct bp_player bp_player;
@@ -66,6 +66,43 @@ enum {
 	BP_DAMAGE_ITEM
 };
 
+// Same order as the server's EntityType
+typedef uint8_t bp_entity_type;
+enum {
+	BP_ENTITY_NONE,
+	BP_ENTITY_ITEM,
+	BP_ENTITY_PLAYER,
+	BP_ENTITY_FISH,
+	BP_ENTITY_FIREBALL,
+	BP_ENTITY_BOAT,
+	BP_ENTITY_MINECART,
+	BP_ENTITY_STORAGE_MINECART,
+	BP_ENTITY_FURNACE_MINECART,
+	BP_ENTITY_LIT_TNT,
+	BP_ENTITY_ARROW,
+	BP_ENTITY_THROWN_SNOWBALL,
+	BP_ENTITY_THROWN_EGG,
+	BP_ENTITY_FALLING_SAND,
+	BP_ENTITY_FALLING_GRAVEL,
+	BP_ENTITY_FISHING_BOBBER,
+	BP_ENTITY_CREEPER,
+	BP_ENTITY_SKELETON,
+	BP_ENTITY_SPIDER,
+	BP_ENTITY_GIANT_ZOMBIE,
+	BP_ENTITY_ZOMBIE,
+	BP_ENTITY_SLIME,
+	BP_ENTITY_GHAST,
+	BP_ENTITY_ZOMBIE_PIGMAN,
+	BP_ENTITY_PIG,
+	BP_ENTITY_SHEEP,
+	BP_ENTITY_COW,
+	BP_ENTITY_CHICKEN,
+	BP_ENTITY_SQUID,
+	BP_ENTITY_WOLF,
+	BP_ENTITY_PAINTING,
+	BP_ENTITY_LIGHTNING_BOLT
+};
+
 typedef uint8_t bp_cmd_node_type;
 enum {
 	BP_CMD_LITERAL,
@@ -111,6 +148,14 @@ struct bp_api {
 		double (*getMsptAverage)(const bp_api* api);
 		double (*getTpsAverage)(const bp_api* api);
 		const char* (*getVersion)();
+		bp_world* (*getWorld)(const bp_api* api, int dimension); // 0 = Overworld, -1 = Nether
+		// Adds a player whose client is the addon, on the other end of a connected non-blocking socket
+		// (e.g. a socketpair), which the server then owns. It logs in like any client, but its name isn't
+		// checked (so it can't clash with a real player's) and online-mode authentication is skipped.
+		// The player is freed after it leaves, like any other.
+		bp_player* (*connectLocal)(const bp_api* api, int socket);
+		// Handles what a local player has sent so far now, instead of next tick
+		void (*processLocalInput)(const bp_api* api, bp_player* player);
 	} server;
 
 	struct {
@@ -118,6 +163,11 @@ struct bp_api {
 		void (*kick)(const bp_api* api, bp_player* player, const char* reason);
 		const char* (*getUsername)(bp_player* player);
 		bp_entity* (*getEntity)(bp_player* player);
+		// Inventory window slots: 0 crafting result, 1-4 crafting, 5-8 armor, 9-35 main, 36-44 hotbar
+		bool (*getSlot)(bp_player* player, int slot, bp_item_stack* out);
+		void (*setSlot)(bp_player* player, int slot, bp_item_stack item);
+		int (*getHeldSlot)(bp_player* player);                   // 0-8
+		bool (*dropItem)(bp_player* player, bp_item_stack item); // Thrown the way the player faces
 	} player;
 
 	struct {
@@ -125,12 +175,30 @@ struct bp_api {
 		void (*setPosition)(bp_entity* entity, bp_vec3 position);
 		bp_world* (*getWorld)(bp_entity* entity);
 		bp_player* (*toPlayer)(bp_entity* entity); // Only works if the entity is a player, of course, NULL otherwise
+		int32_t (*getId)(bp_entity* entity);
+		bp_entity_type (*getType)(bp_entity* entity);
+		bp_vec3 (*getVelocity)(bp_entity* entity);
+		int (*getHealth)(bp_entity* entity); // -1 if it has none
+		void (*setHealth)(bp_entity* entity, int health);
+		bool (*damage)(bp_entity* entity, bp_entity* attacker, int amount, bp_damage_type type); // attacker can be NULL
+		bp_entity* (*getTarget)(bp_entity* entity);             // Who a hostile mob is after, NULL otherwise
+		bool (*getItem)(bp_entity* entity, bp_item_stack* out); // Dropped items only
 	} entity;
 
 	struct {
 		void (*setBlock)(bp_world* world, bp_block_pos pos, bp_block block);
 		bp_block (*getBlock)(bp_world* world, bp_block_pos pos);
 		void (*sendBlockUpdate)(bp_world* world, bp_block_pos pos, bp_block block);
+		int (*getDimension)(bp_world* world);
+		int64_t (*getTime)(bp_world* world);
+		bool (*isChunkLoaded)(bp_world* world, int32_t chunkX, int32_t chunkZ);
+		uint8_t (*getLight)(bp_world* world, bp_block_pos pos); // sky light << 4 | block light
+		// Fills out with up to max entities, returns how many the world has
+		int (*getEntities)(bp_world* world, bp_entity** out, int max);
+		bp_entity* (*getEntityById)(bp_world* world, int32_t id);
+		// Chests (one half), furnaces and dispensers
+		bool (*getContainerSlot)(bp_world* world, bp_block_pos pos, int slot, bp_item_stack* out);
+		bool (*setContainerSlot)(bp_world* world, bp_block_pos pos, int slot, bp_item_stack item);
 	} world;
 
 	struct {

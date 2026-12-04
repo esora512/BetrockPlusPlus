@@ -133,7 +133,8 @@ void PlayerConnStateManager::HandleLogin(PlayerSessionMP& _session, Server& _ser
 		return;
 	}
 	// Check if the username contains any invalid characters
-	if (!IsValidUsername(incoming.username, _server.config.GetAsBoolean("allow-floodgate-prefix"))) {
+	if (!_session.isLocal &&
+	    !IsValidUsername(incoming.username, _server.config.GetAsBoolean("allow-floodgate-prefix"))) {
 		DisconnectPlayer(_session, "Invalid username!", _server, false);
 		return;
 	}
@@ -177,7 +178,7 @@ void PlayerConnStateManager::HandleLogin(PlayerSessionMP& _session, Server& _ser
 	Logger::Info << "Player " << _session.username << " is logging in.\n";
 
 #ifdef ONLINE_MODE_AUTHENTICATION
-	if (_server.auth.onlineMode) {
+	if (_server.auth.onlineMode && !_session.isLocal) {
 		_session.pendingAuthFuture = _server.auth.IsRegisteredUsernameAsync(_session.serverId, _session.username);
 		_session.authStartTime = std::chrono::steady_clock::now();
 		_session.connState = ConnectionState::VerifyingUsername;

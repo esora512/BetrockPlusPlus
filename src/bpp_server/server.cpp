@@ -711,6 +711,10 @@ void Server::SaveLevelFile() {
 }
 
 void Server::AcceptNewPlayers() {
+	for (auto& session : pendingLocalPlayers)
+		players.push_back(std::move(session));
+	pendingLocalPlayers.clear();
+
 	constexpr int K_MAX_ACCEPTS_PER_TICK = 16;
 	// Connections that haven't finished logging in don't count towards max-players (so they can't
 	// lock real players out), but they are capped globally and per IP so they can't pile up either.
@@ -744,6 +748,22 @@ void Server::AcceptNewPlayers() {
 		session->server = this;
 		players.push_back(std::move(session));
 	}
+}
+
+PlayerSessionMP* Server::AddLocalPlayer(int _socket) {
+	auto session = std::make_shared<PlayerSessionMP>(_socket, gameRuntime);
+	session->server = this;
+	session->isLocal = true;
+	// Joins in AcceptNewPlayers, addons can call this while players is being iterated
+	pendingLocalPlayers.push_back(session);
+	return session.get();
+}
+
+void Server::ProcessLocalInput(PlayerSessionMP& _session) {
+	if (!_session.isLocal || _session.connState != ConnectionState::Playing)
+		return;
+	_session.stream.DrainToBuffer();
+	ProcessIncoming(_session);
 }
 
 void Server::StopTimeout(float _secondsUntilShutdown) {
