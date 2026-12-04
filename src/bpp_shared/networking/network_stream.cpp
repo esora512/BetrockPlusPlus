@@ -281,6 +281,8 @@ void NetworkStream::WriteEntityMetadata(const std::vector<PacketData::EntityMeta
 }
 
 bool NetworkStream::FlushWriteBuffer() {
+	if (clientSocket == BPP_INVALID_SOCKET)
+		writeBuffer.clear();
 	if (writeBuffer.empty())
 		return connected;
 	size_t sent = 0;

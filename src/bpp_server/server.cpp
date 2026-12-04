@@ -711,6 +711,12 @@ void Server::SaveLevelFile() {
 }
 
 void Server::AcceptNewPlayers() {
+	for (auto& session : pendingPlayers) {
+		players.push_back(session);
+		connStateManager.FinishLogin(*session, *this);
+	}
+	pendingPlayers.clear();
+
 	constexpr int K_MAX_ACCEPTS_PER_TICK = 16;
 	// Connections that haven't finished logging in don't count towards max-players (so they can't
 	// lock real players out), but they are capped globally and per IP so they can't pile up either.
@@ -744,6 +750,16 @@ void Server::AcceptNewPlayers() {
 		session->server = this;
 		players.push_back(std::move(session));
 	}
+}
+
+PlayerSessionMP* Server::AddPlayer(const std::string& _username) {
+	auto session = std::make_shared<PlayerSessionMP>(BPP_INVALID_SOCKET, gameRuntime);
+	session->server = this;
+	session->noConnection = true;
+	session->username = _username;
+	// Logs in from AcceptNewPlayers, addons can call this while players is being iterated
+	pendingPlayers.push_back(session);
+	return session.get();
 }
 
 void Server::StopTimeout(float _secondsUntilShutdown) {
@@ -1247,6 +1263,8 @@ std::vector<std::shared_ptr<PlayerSessionMP>> Server::DisconnectClients() {
 	// Mark clients who have timed out for removal
 	auto now = std::chrono::steady_clock::now();
 	for (auto& session : players) {
+		if (session->noConnection)
+			continue;
 		if (session->connState == ConnectionState::Playing) {
 			auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - session->lastPacketTime).count();
 			if (elapsed > timeoutSeconds) {

@@ -18,7 +18,7 @@ struct PlayerConnStateManager {
 	void HandleVerifyingUsername(PlayerSessionMP& _session, Server& _server);
 	void WaitForSpawnChunks(PlayerSessionMP& _session, Server& _server);
 	void DisconnectPlayer(PlayerSessionMP& _session, const std::string& _reason, Server& _server, bool doSave = true);
+	void FinishLogin(PlayerSessionMP& _session, Server& _server);
 
 private:
-	void FinishLogin(PlayerSessionMP& _session, Server& _server);
 };

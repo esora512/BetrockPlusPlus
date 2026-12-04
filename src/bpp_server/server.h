@@ -122,6 +122,8 @@ public:
 	void DisconnectPlayer(const std::string& _reason, PlayerSessionMP& _session) {
 		this->connStateManager.DisconnectPlayer(_session, _reason, *this);
 	}
+	// A player without a client, it logs in next tick
+	PlayerSessionMP* AddPlayer(const std::string& _username);
 
 	std::shared_ptr<PlayerSessionMP> GetSessionById(EntityId _entityId) {
 		for (const auto& player : players) {
@@ -293,6 +295,7 @@ private:
 
 	// Global players and dimensional players
 	std::vector<std::shared_ptr<PlayerSessionMP>> players;
+	std::vector<std::shared_ptr<PlayerSessionMP>> pendingPlayers;
 
 	// Block change tracking
 	std::unordered_map<Dimension, std::unordered_map<Int32_2, std::vector<PendingBlock>>> blockChangeMap;
